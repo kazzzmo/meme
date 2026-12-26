@@ -1,20 +1,38 @@
+--=====================================================================--
+--  BANANA HuBB3  -  Blox Fruits                                          --
+--  Hub banana (Luraph v15.2) + lop giao dien tieng Viet                  --
+--                                                                       --
+--  1. doi ten menu   ->  Banana HuBB3 - Blox Fruits                     --
+--  2. nut VI / EN moi: truot muot, gradient gold dung theme hub          --
+--  3. tat sach thong bao do / xanh / vang + splash 30s che kin man hinh --
+--  4. hop server xong tu dong chay lai script (queue_on_teleport)        --
+--                                                                       --
+--  Dung: copy toan bo file -> dan vao executor -> Execute.               --
+--=====================================================================--
+
+local SRC = [====[
 -- ==========================================================================
 --  Banana HuBB3  *  runtime layer for Banana Cat Hub v2 (Blox Fruits)
 --  1. doi ten menu            -> Banana HuBB3 - Blox Fruits
 --  2. nut VI / EN moi         -> animation muot, gradient gold dung theme hub
 --  3. tat thong bao chu mau   -> do / xanh / vang khi chay script
 --  4. hop server tu chay lai  -> queue_on_teleport
+--  5. splash 30s che man hinh -> VI + EN, thanh loading vang dong
+--  6. chan hoan toan chu thong bao do/xanh/vang cua hub (an ca Drawing)
 -- ==========================================================================
 
 local CFG = {
 	hubUrl      = "https://raw.githubusercontent.com/kazzzmo/meme/refs/heads/main/banana",
-	-- URL cua chinh file nay (dung de tu chay lai sau khi hop server)
-	selfUrl     = "https://raw.githubusercontent.com/kazzzmo/meme/refs/heads/main/banana_hubb3",
 	titleTo     = "Banana HuBB3",
 	titleSuffix = "- Blox Fruits",
 	killSpam    = true,
 	startLang   = "VI",
 	scanRate    = 0.40,
+	splash      = true,
+	splashTime  = 30,
+	noticeGuard = true,
+	guardTime   = 45,
+	fastScan    = 0.15,
 }
 
 -- ============================ services / helpers ==========================
@@ -341,35 +359,6 @@ end
 
 local cacheTrans = {}
 
--- ten rieng khong duoc dich (Blox Fruits, Banana, ...)
-local KEEP = {
-	"Blox Fruits", "Blox Fruit", "blox fruits", "blox fruit",
-	"Banana HuBB3", "Banana Cat Hub", "Banana",
-}
-
-local function protect(text)
-	local store, out = {}, text
-	for i = 1, #KEEP do
-		local k = KEEP[i]
-		local ph = "ZQXZ" .. i .. "ZQXZ"
-		local pat = k:gsub("[%p%c]", "%%%0")
-		if string.find(out, k, 1, true) then
-			out = out:gsub(pat, ph)
-			store[ph] = k
-		end
-	end
-	return out, store
-end
-
-local function restore(text, store)
-	for ph, k in pairs(store) do
-		if string.find(text, ph, 1, true) then
-			text = string.gsub(text, ph, (k:gsub("%%", "%%%%")))
-		end
-	end
-	return text
-end
-
 local function translate(text)
 	if STATE.lang ~= "VI" then return text end
 	if type(text) ~= "string" or text == "" then return text end
@@ -382,19 +371,12 @@ local function translate(text)
 	if core == "" then return text end
 
 	local out = PHRASES[string.lower(core)]
-	if out then
-		local final = lead .. out .. trail
-		cacheTrans[text] = final
-		return final
+	if not out then
+		out = core:gsub("[%a][%a'’]*", function(w)
+			local m = WORDS[string.lower(w)]
+			return m or w
+		end)
 	end
-
-	local work, store = protect(core)
-	out = work:gsub("[%a][%a'’]*", function(w)
-		local m = WORDS[string.lower(w)]
-		return m or w
-	end)
-	out = restore(out, store)
-
 	local final = lead .. out .. trail
 	cacheTrans[text] = final
 	return final
@@ -479,6 +461,206 @@ local function hideChain(lbl)
 	end
 end
 
+-- ================ chan han chu thong bao khi script khoi dong =============
+-- 4 dong quang cao cua hub (do / xanh / vang o giua man hinh, khong khung)
+local BOOT_T = os.clock()
+
+local NOTICE_KEYS = {
+	"free",
+	"key",
+	"discord",
+	"youtube",
+	"tiktok",
+	"subscribe",
+	"subcribe",
+	"thông báo",
+	"thong bao",
+	"liên hệ",
+	"lien he",
+	"theo dõi",
+	"theo doi",
+	"telegram",
+	"t.me/",
+	"zalo",
+	"facebook",
+	"nhóm",
+	"group",
+	"script",
+	"loading",
+	"loaded",
+	"please wait",
+	"update",
+	"admin",
+}
+
+local function looksLikeNoticeText(t)
+	if type(t) ~= "string" then return false end
+	local n = #t
+	if n < 4 or n > 220 then return false end
+	local low = string.lower(t)
+	if string.find(low, "banana", 1, true) then return false end
+	if string.find(low, "blox fruit", 1, true) then return false end
+	if string.find(low, "hubb3", 1, true) then return false end
+	for i = 1, #NOTICE_KEYS do
+		if string.find(low, NOTICE_KEYS[i], 1, true) then return true end
+	end
+	return false
+end
+
+local function inGuard()
+	if CFG.noticeGuard == false then return false end
+	return (os.clock() - BOOT_T) <= (tonumber(CFG.guardTime) or 45)
+end
+
+-- chi an khi ca cum la chu troi (khong co nut) -> khong pha menu hub
+local hiddenNotice = setmetatable({}, { __mode = "k" })
+
+local function hideNoticeBox(lbl)
+	local node, top = lbl, lbl
+	for _ = 1, 10 do
+		local p = node.Parent
+		if not p then break end
+		if p:IsA("ScreenGui") or p:IsA("CoreGui") or p:IsA("PlayerGui") then break end
+		top = p
+		node = p
+	end
+	local hasButton = false
+	pcall(function()
+		local list = top:GetDescendants()
+		for i = 1, #list do
+			local d = list[i]
+			if d:IsA("TextButton") or d:IsA("ImageButton") or d:IsA("ScrollingFrame") or d:IsA("TextBox") then
+				hasButton = true
+				break
+			end
+		end
+	end)
+	if hasButton then return false end
+	hiddenNotice[top] = true
+	hiddenNotice[lbl] = true
+	pcall(function()
+		top.Visible = false
+		top.BackgroundTransparency = 1
+	end)
+	pcall(function()
+		lbl.Visible = false
+		lbl.TextTransparency = 1
+		lbl.TextStrokeTransparency = 1
+	end)
+	return true
+end
+
+-- chan tan goc: hub ghi lai Text moi frame -> hook __newindex, khong cho ghi
+local textBlocked = setmetatable({}, { __mode = "k" })
+
+local function hookTextWrite()
+	local function patched(old)
+		return newcclosure(function(self, k, v)
+			if k == "Text" and type(v) == "string" and isSpamText(v) then
+				textBlocked[self] = true
+				pcall(function()
+					self.Visible = false
+					self.TextTransparency = 1
+					self.TextStrokeTransparency = 1
+				end)
+				return
+			end
+			if k == "Visible" and v == true and textBlocked[self] then
+				return
+			end
+			return old(self, k, v)
+		end)
+	end
+
+	-- uu tien hookmetamethod (an toan hon getrawmetatable)
+	if type(hookmetamethod) == "function" and type(newcclosure) == "function" then
+		local done = pcall(function()
+			local orig
+			local wrapped = newcclosure(function(self, k, v)
+				if k == "Text" and type(v) == "string" and isSpamText(v) then
+					textBlocked[self] = true
+					pcall(function()
+						self.Visible = false
+						self.TextTransparency = 1
+						self.TextStrokeTransparency = 1
+					end)
+					return
+				end
+				if k == "Visible" and v == true and textBlocked[self] then
+					return
+				end
+				if type(orig) ~= "function" then return end
+				return orig(self, k, v)
+			end)
+			orig = hookmetamethod(game, "__newindex", wrapped)
+			if type(orig) ~= "function" then error("no original __newindex") end
+		end)
+		if done then return true end
+	end
+
+	-- du phong: sua thang metatable
+	if type(getrawmetatable) ~= "function" or type(setreadonly) ~= "function" or type(newcclosure) ~= "function" then
+		return false
+	end
+	local mt = nil
+	pcall(function() mt = getrawmetatable(game) end)
+	if not mt or not mt.__newindex then return false end
+	local old = mt.__newindex
+	local ok = pcall(function()
+		setreadonly(mt, false)
+		mt.__newindex = patched(old)
+		setreadonly(mt, true)
+	end)
+	return ok
+end
+
+-- neu hub ve bang Drawing API thi ScreenGui khong che duoc -> boc Drawing
+local function guardDrawing()
+	local env = (type(getgenv) == "function" and getgenv()) or _G
+	local D = env and env.Drawing
+	if type(D) ~= "table" or type(D.new) ~= "function" then return false end
+	local realNew = D.new
+	local wrapped = {}
+	for k, v in pairs(D) do wrapped[k] = v end
+	wrapped.new = function(kind, ...)
+		local real = realNew(kind, ...)
+		if real == nil then return real end
+		local isText = type(kind) == "string" and string.lower(kind) == "text"
+		if not isText then return real end
+		local st = { on = false }
+		local function kill()
+			pcall(function()
+				real.Visible = false
+				real.Transparency = 1
+			end)
+		end
+		return setmetatable({}, {
+			__index = function(_, kk)
+				local v = real[kk]
+				if type(v) == "function" then
+					return function(_, ...) return v(real, ...) end
+				end
+				return v
+			end,
+			__newindex = function(_, kk, vv)
+				if kk == "Text" and type(vv) == "string" then
+					if isSpamText(vv) or (inGuard() and looksLikeNoticeText(vv)) then
+						st.on = true
+					end
+				end
+				if st.on and (kk == "Visible" or kk == "Transparency") then
+					kill()
+					return
+				end
+				pcall(function() real[kk] = vv end)
+				if st.on then kill() end
+			end,
+		})
+	end
+	env.Drawing = wrapped
+	return true
+end
+
 -- chan toast he thong (SetCore SendNotification)
 local function blockCoreNotifs()
 	pcall(function()
@@ -560,7 +742,7 @@ local function isMine(obj)
 	local node = obj
 	for _ = 1, 8 do
 		if not node then return false end
-		if MINE[node] or node.Name == "BananaHuBB3_LangUI" then return true end
+		if MINE[node] or node.Name == "BananaHuBB3_LangUI" or node.Name == "BananaHuBB3_Splash" then return true end
 		node = node.Parent
 	end
 	return false
@@ -594,6 +776,26 @@ local function handleTextBox(tb)
 	end
 end
 
+local function suppressLabel(o)
+	if not CFG.killSpam or isMine(o) then return false end
+	local txt = o.Text
+	if isSpamText(txt) then
+		if textBlocked[o] then
+			pcall(function()
+				o.Visible = false
+				o.TextTransparency = 1
+			end)
+		else
+			hideChain(o)
+		end
+		return true
+	end
+	if o.ClassName == "TextLabel" and inGuard() and looksLikeNoticeText(txt) then
+		if hideNoticeBox(o) then return true end
+	end
+	return false
+end
+
 local function scanOnce()
 	for _, root in ipairs(roots()) do
 		local list = safe(function() return root:GetDescendants() end)
@@ -603,9 +805,7 @@ local function scanOnce()
 				local o = list[i]
 				local cls = o.ClassName
 				if cls == "TextLabel" or cls == "TextButton" then
-					if CFG.killSpam and isSpamText(o.Text) then
-						hideChain(o)
-					else
+					if not suppressLabel(o) then
 						handleLabel(o)
 					end
 					seen = seen + 1
@@ -621,9 +821,7 @@ end
 local function onDescendant(obj)
 	local cls = obj.ClassName
 	if cls == "TextLabel" or cls == "TextButton" then
-		if CFG.killSpam and isSpamText(obj.Text) then
-			hideChain(obj)
-		else
+		if not suppressLabel(obj) then
 			handleLabel(obj)
 		end
 	elseif cls == "TextBox" then
@@ -697,23 +895,9 @@ local function buildToggle(onSwitch)
 	}, parent)
 	MINE[gui] = true
 
-	local function clampPos(x, y)
-		local cam = workspace.CurrentCamera
-		local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
-		x = math.clamp(x, 6, math.max(6, vp.X - W - 6))
-		y = math.clamp(y, 6, math.max(6, vp.Y - H - 6))
-		return x, y
-	end
-
-	local startX, startY = nil, nil
-	if savedX and savedY then
-		startX, startY = clampPos(savedX, savedY)
-	end
-
 	local holder = ui(gui, "holder", {
 		Size = UDim2.fromOffset(W, H),
-		Position = startX and UDim2.fromOffset(startX, startY)
-			or UDim2.new(1, -(W + 14), 0, 132),
+		Position = UDim2.fromOffset(savedX or 14, savedY or 96),
 	})
 
 	local shadow = new("Frame", {
@@ -742,7 +926,6 @@ local function buildToggle(onSwitch)
 		BackgroundTransparency = 0.06,
 		BorderSizePixel = 0,
 		ZIndex = 2,
-		ClipsDescendants = true,
 	}, holder)
 	corner(body, H / 2)
 	new("UIGradient", {
@@ -941,12 +1124,477 @@ local function buildToggle(onSwitch)
 		end
 		local delta = input.Position - dragStart
 		if math.abs(delta.X) + math.abs(delta.Y) > 6 then Toggle.dragged = true end
-		local nx, ny = clampPos(startPos.X.Offset + delta.X, startPos.Y.Offset + delta.Y)
-		holder.Position = UDim2.new(0, nx, 0, ny)
+		holder.Position = UDim2.new(
+			startPos.X.Scale, startPos.X.Offset + delta.X,
+			startPos.Y.Scale, startPos.Y.Offset + delta.Y
+		)
 	end)
 
 	paint(false)
 	return Toggle
+end
+
+-- ================================ splash =================================
+-- bang thong bao che kin man hinh ~10s moi khi chay script (VI + EN)
+local SPLASH_NAME = "BananaHuBB3_Splash"
+
+local SPLASH_STATUS = {
+	{ "Đang kết nối máy chủ...",     "Connecting to server..." },
+	{ "Đang kiểm tra phiên bản...",  "Checking version..." },
+	{ "Đang nạp lõi hub...",         "Loading hub core..." },
+	{ "Đang dịch giao diện VI / EN...", "Applying VI / EN translation..." },
+	{ "Sắp xong rồi, chờ xíu nữa...", "Almost done, hang on..." },
+}
+
+local GOLD_SEQ = ColorSequence.new({
+	ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 240, 190)),
+	ColorSequenceKeypoint.new(0.30, Color3.fromRGB(255, 208, 74)),
+	ColorSequenceKeypoint.new(0.68, Color3.fromRGB(255, 150, 22)),
+	ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 206, 96)),
+})
+
+local EDGE_SEQ = NumberSequence.new({
+	NumberSequenceKeypoint.new(0.00, 1),
+	NumberSequenceKeypoint.new(0.25, 0.15),
+	NumberSequenceKeypoint.new(0.75, 0.15),
+	NumberSequenceKeypoint.new(1.00, 1),
+})
+
+local function killSplash()
+	for _, root in ipairs(roots()) do
+		pcall(function()
+			local old = root:FindFirstChild(SPLASH_NAME)
+			if old then old:Destroy() end
+		end)
+	end
+	local parent = safe(pickParent)
+	if parent and typeof(parent) == "Instance" then
+		pcall(function()
+			local old = parent:FindFirstChild(SPLASH_NAME)
+			if old then old:Destroy() end
+		end)
+	end
+end
+
+local function showSplash()
+	killSplash()
+	local parent = safe(pickParent)
+	if not parent or typeof(parent) ~= "Instance" then return nil end
+
+	local DUR = tonumber(CFG.splashTime) or 30
+
+	local function label(par, props)
+		local p = {
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Font = Enum.Font.Gotham,
+			TextSize = 14,
+			TextColor3 = PAL.text,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			RichText = false,
+			ZIndex = 6,
+		}
+		for k, v in pairs(props or {}) do p[k] = v end
+		return new("TextLabel", p, par)
+	end
+
+	local gui = new("ScreenGui", {
+		Name = SPLASH_NAME,
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		DisplayOrder = 1000000,
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	}, parent)
+	MINE[gui] = true
+
+	-- giu splash LUON nam tren cung: hub co the tao ScreenGui DisplayOrder cao hon
+	do
+		local function maxOrder()
+			local m = 0
+			for _, rt in ipairs(roots()) do
+				local list = safe(function() return rt:GetChildren() end)
+				if list then
+					for i = 1, #list do
+						local o = list[i]
+						if o ~= gui and o:IsA("LayerCollector") then
+							local d = 0
+							pcall(function() d = o.DisplayOrder end)
+							if d > m then m = d end
+						end
+					end
+				end
+			end
+			return m
+		end
+		task.spawn(function()
+			while gui.Parent do
+				pcall(function()
+					local want = math.min(1000000000, maxOrder() + 5000)
+					if gui.DisplayOrder ~= want then gui.DisplayOrder = want end
+				end)
+				task.wait(0.2)
+			end
+		end)
+	end
+
+	-- nen kin man hinh (duc hoan toan, khong xuyen thay chu thong bao ben duoi)
+	local root = new("Frame", {
+		Name = "root",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.fromRGB(8, 8, 11),
+		BackgroundTransparency = 0,
+		BorderSizePixel = 0,
+		ZIndex = 1,
+	}, gui)
+
+	new("UIGradient", {
+		Rotation = 90,
+		Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0.00, Color3.fromRGB(6, 6, 9)),
+			ColorSequenceKeypoint.new(0.58, Color3.fromRGB(11, 10, 13)),
+			ColorSequenceKeypoint.new(1.00, Color3.fromRGB(26, 19, 6)),
+		}),
+	}, root)
+
+	local skip = new("TextButton", {
+		Name = "skip",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 2,
+	}, root)
+
+	-- the thong bao
+	local card = ui(root, "card", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(566, 344),
+		BackgroundColor3 = Color3.fromRGB(19, 19, 22),
+		BackgroundTransparency = 0.03,
+		ZIndex = 3,
+	})
+	corner(card, 18)
+	local cardStroke = stroke(card, PAL.gold, 1.4, 0.62)
+
+	local shade = new("Frame", {
+		Size = UDim2.new(1, 0, 1, 0),
+		Position = UDim2.fromOffset(0, 8),
+		BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+		BackgroundTransparency = 0.62,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+	}, card)
+	corner(shade, 18)
+
+	local topline = ui(card, "topline", {
+		Size = UDim2.new(1, -56, 0, 2),
+		Position = UDim2.fromOffset(28, 1),
+		BackgroundColor3 = PAL.gold,
+		ZIndex = 4,
+	})
+	corner(topline, 2)
+	new("UIGradient", { Rotation = 0, Transparency = EDGE_SEQ, Color = GOLD_SEQ }, topline)
+
+	-- responsive cho dien thoai
+	local scale = new("UIScale", { Scale = 1 }, card)
+	local cam = safe(function() return workspace.CurrentCamera end)
+	local vp = (cam and cam.ViewportSize) or Vector2.new(1280, 720)
+	local base = math.clamp(math.min((vp.X - 36) / 566, (vp.Y - 110) / 344), 0.60, 1.04)
+	scale.Scale = base * 0.93
+	tween(scale, 0.6, Enum.EasingStyle.Back, Enum.EasingDirection.Out, { Scale = base })
+
+	-- vong xoay loading
+	local spin = ui(card, "spin", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 18),
+		Size = UDim2.fromOffset(46, 46),
+		ZIndex = 5,
+	})
+	for i = 1, 8 do
+		local ang = ((i - 1) / 8) * math.pi * 2
+		local dot = new("Frame", {
+			Size = UDim2.fromOffset(7, 7),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.new(0.5, math.cos(ang) * 18, 0.5, math.sin(ang) * 18),
+			BackgroundColor3 = PAL.gold,
+			BackgroundTransparency = 0.10 + (i - 1) * 0.09,
+			BorderSizePixel = 0,
+			ZIndex = 6,
+		}, spin)
+		corner(dot, 99)
+	end
+
+	-- tieu de
+	local title = label(card, {
+		Name = "title",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 70),
+		Size = UDim2.new(1, -40, 0, 40),
+		Font = Enum.Font.GothamBlack,
+		TextSize = 34,
+		Text = "BANANA HuBB3",
+		TextColor3 = PAL.gold,
+		ZIndex = 6,
+	})
+	new("UIGradient", { Rotation = 0, Color = GOLD_SEQ }, title)
+	new("UIStroke", { Color = Color3.fromRGB(40, 26, 0), Thickness = 2, Transparency = 0.35 }, title)
+
+	local sub = label(card, {
+		Name = "sub",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 110),
+		Size = UDim2.new(1, -40, 0, 16),
+		Font = Enum.Font.GothamMedium,
+		TextSize = 12,
+		Text = "BLOX FRUITS  •  HUB v3",
+		TextColor3 = PAL.muted,
+		TextTransparency = 0.15,
+	})
+
+	local line = ui(card, "line", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 134),
+		Size = UDim2.new(1, -96, 0, 1),
+		BackgroundColor3 = PAL.gold,
+		BackgroundTransparency = 0.35,
+	})
+	new("UIGradient", { Rotation = 0, Transparency = EDGE_SEQ }, line)
+
+	-- dong chu chinh VI
+	label(card, {
+		Name = "vi",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 142),
+		Size = UDim2.new(1, -48, 0, 22),
+		Font = Enum.Font.GothamBold,
+		TextSize = 19,
+		Text = "Đang Chờ Loading Script, Vui Lòng Chờ",
+		TextColor3 = PAL.text,
+	})
+
+	-- dong chu chinh EN
+	label(card, {
+		Name = "en",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 164),
+		Size = UDim2.new(1, -48, 0, 18),
+		Font = Enum.Font.Gotham,
+		TextSize = 14,
+		Text = "Loading Script, Please Wait...",
+		TextColor3 = PAL.muted,
+		TextTransparency = 0.05,
+	})
+
+	-- cau dua VI
+	label(card, {
+		Name = "jokeVI",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 188),
+		Size = UDim2.new(1, -48, 0, 18),
+		Font = Enum.Font.GothamBold,
+		TextSize = 14,
+		Text = "Đi Mấy Đứa Script Banana Này Hàng Rep 1:1 Nhá :)))",
+		TextColor3 = PAL.gold,
+	})
+
+	-- cau dua EN
+	label(card, {
+		Name = "jokeEN",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 207),
+		Size = UDim2.new(1, -48, 0, 16),
+		Font = Enum.Font.Gotham,
+		TextSize = 12,
+		Text = "Banana script? 1:1 rep, no cap :)))",
+		TextColor3 = PAL.muted,
+		TextTransparency = 0.25,
+	})
+
+	-- thanh tien trinh
+	local barbg = ui(card, "barbg", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 234),
+		Size = UDim2.new(1, -48, 0, 9),
+		BackgroundColor3 = Color3.fromRGB(42, 42, 50),
+		BackgroundTransparency = 0.15,
+	})
+	corner(barbg, 5)
+
+	local fill = new("Frame", {
+		Name = "fill",
+		Size = UDim2.new(0, 0, 1, 0),
+		BackgroundColor3 = PAL.gold,
+		BorderSizePixel = 0,
+		ZIndex = 6,
+	}, barbg)
+	corner(fill, 5)
+	new("UIGradient", { Rotation = 0, Color = GOLD_SEQ }, fill)
+
+	local pct = label(card, {
+		Name = "pct",
+		AnchorPoint = Vector2.new(0, 0),
+		Position = UDim2.fromOffset(24, 248),
+		Size = UDim2.fromOffset(120, 16),
+		Font = Enum.Font.GothamBold,
+		TextSize = 13,
+		Text = "0%",
+		TextColor3 = PAL.gold,
+		TextXAlignment = Enum.TextXAlignment.Left,
+	})
+
+	local count = label(card, {
+		Name = "count",
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -24, 0, 248),
+		Size = UDim2.fromOffset(230, 16),
+		Font = Enum.Font.Gotham,
+		TextSize = 12,
+		Text = "Còn " .. tostring(DUR) .. "s",
+		TextColor3 = PAL.muted,
+		TextXAlignment = Enum.TextXAlignment.Right,
+	})
+
+	local statVI = label(card, {
+		Name = "statVI",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 274),
+		Size = UDim2.new(1, -48, 0, 16),
+		Font = Enum.Font.Gotham,
+		TextSize = 13,
+		Text = SPLASH_STATUS[1][1],
+		TextColor3 = PAL.text,
+		TextTransparency = 0.15,
+	})
+
+	local statEN = label(card, {
+		Name = "statEN",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 292),
+		Size = UDim2.new(1, -48, 0, 15),
+		Font = Enum.Font.Gotham,
+		TextSize = 11,
+		Text = SPLASH_STATUS[1][2],
+		TextColor3 = PAL.muted,
+		TextTransparency = 0.4,
+	})
+
+	local foot = label(card, {
+		Name = "foot",
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 0, 316),
+		Size = UDim2.new(1, -48, 0, 14),
+		Font = Enum.Font.GothamMedium,
+		TextSize = 11,
+		Text = "Banana HuBB3  •  rep 1:1",
+		TextColor3 = PAL.gold2,
+		TextTransparency = 0.45,
+	})
+
+	local hint = label(root, {
+		Name = "hint",
+		AnchorPoint = Vector2.new(0.5, 1),
+		Position = UDim2.new(0.5, 0, 1, -40),
+		Size = UDim2.fromOffset(320, 16),
+		Font = Enum.Font.Gotham,
+		TextSize = 12,
+		Text = "",
+		TextColor3 = PAL.muted,
+		TextTransparency = 1,
+	})
+
+	-- hien dan
+	-- nen da duc san, khong tween cho khoi lo chu ben duoi
+	root.BackgroundTransparency = 0
+	task.delay(1.2, function()
+		pcall(function()
+			hint.Text = "Chạm để bỏ qua  •  Tap to skip"
+			tween(hint, 0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.Out, { TextTransparency = 0.45 })
+		end)
+	end)
+
+	local spinT = 0
+	task.spawn(function()
+		while gui.Parent do
+			spinT = spinT + 0.03
+			pcall(function() spin.Rotation = (spinT * 210) % 360 end)
+			task.wait(0.03)
+		end
+	end)
+
+	-- dong bang
+	local t0 = os.clock()
+	local closed = false
+
+	local function finish()
+		if closed then return end
+		closed = true
+		local list = safe(function() return gui:GetDescendants() end) or {}
+		local info = TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		for _, o in ipairs(list) do
+			pcall(function()
+				if o:IsA("TextLabel") or o:IsA("TextButton") then
+					TweenService:Create(o, info, {
+						TextTransparency = 1,
+						TextStrokeTransparency = 1,
+						BackgroundTransparency = 1,
+					}):Play()
+				elseif o:IsA("Frame") then
+					TweenService:Create(o, info, { BackgroundTransparency = 1 }):Play()
+				elseif o:IsA("UIStroke") then
+					TweenService:Create(o, info, { Transparency = 1 }):Play()
+				elseif o:IsA("UIGradient") then
+					TweenService:Create(o, info, { Transparency = NumberSequence.new(1) }):Play()
+				elseif o:IsA("UIScale") then
+					TweenService:Create(o, info, { Scale = base * 1.06 }):Play()
+				end
+			end)
+		end
+		task.delay(0.55, function()
+			pcall(function() gui:Destroy() end)
+		end)
+	end
+
+	skip.MouseButton1Click:Connect(finish)
+
+	task.spawn(function()
+		local shownIdx = 1
+		while not closed do
+			local el = os.clock() - t0
+			local p = math.clamp(el / DUR, 0, 1)
+			pcall(function()
+				fill.Size = UDim2.new(p, 0, 1, 0)
+				pct.Text = tostring(math.min(100, math.floor(p * 100))) .. "%"
+				local left = math.max(0, math.ceil(DUR - el))
+				count.Text = "Còn " .. tostring(left) .. "s  •  " .. tostring(left) .. "s left"
+			end)
+
+			local idx = math.min(#SPLASH_STATUS, math.floor(el / (DUR / #SPLASH_STATUS)) + 1)
+			if idx ~= shownIdx then
+				shownIdx = idx
+				pcall(function()
+					statVI.Text = SPLASH_STATUS[idx][1]
+					statEN.Text = SPLASH_STATUS[idx][2]
+				end)
+			end
+
+			if el >= DUR then break end
+			task.wait(0.05)
+		end
+		if closed then return end
+		pcall(function()
+			fill.Size = UDim2.new(1, 0, 1, 0)
+			pct.Text = "100%"
+			count.Text = "Xong  •  Done"
+			statVI.Text = "Hoàn tất! Đang mở hub..."
+			statEN.Text = "Complete! Opening hub..."
+		end)
+		task.wait(0.35)
+		finish()
+	end)
+
+	return gui
 end
 
 -- ================================== boot ==================================
@@ -954,6 +1602,13 @@ local G = (type(getgenv) == "function" and getgenv()) or _G
 
 blockCoreNotifs()
 blockConsole()
+guardDrawing()
+hookTextWrite()
+
+-- bang thong bao che man hinh 30s (VI + EN)
+if CFG.splash ~= false then
+	pcall(showSplash)
+end
 
 local function rescanAll()
 	pcall(scanOnce)
@@ -971,7 +1626,11 @@ hookAll()
 task.spawn(function()
 	while true do
 		rescanAll()
-		task.wait(CFG.scanRate)
+		local wait_ = CFG.scanRate
+		if inGuard() then
+			wait_ = tonumber(CFG.fastScan) or 0.15
+		end
+		task.wait(wait_)
 	end
 end)
 
@@ -982,18 +1641,11 @@ local CLOSE = "]=" .. "===]"
 local function armAutoRerun()
 	if not CFG.autoRerun then return false end
 	local src = G.BH3_SRC
-	local payload
-	if type(src) == "string" and #src >= 200 and not string.find(src, CLOSE, 1, true) then
-		payload = "getgenv().BH3_SRC=" .. OPEN .. "\n" .. src .. "\n" .. CLOSE .. "\n"
-			.. "loadstring(getgenv().BH3_SRC, 'BananaHuBB3')()"
-	elseif type(CFG.selfUrl) == "string" and #CFG.selfUrl > 12 then
-		-- khong co source day du -> tu tai lai chinh file nay tu URL
-		G.BananaHuBB3_HubLoaded = nil
-		payload = "getgenv().BananaHuBB3_HubLoaded = nil\n"
-			.. "loadstring(game:HttpGet('" .. CFG.selfUrl .. "'))()"
-	else
-		return false
-	end
+	if type(src) ~= "string" or #src < 200 then return false end
+	if string.find(src, CLOSE, 1, true) then return false end
+
+	local payload = "getgenv().BH3_SRC=" .. OPEN .. "\n" .. src .. "\n" .. CLOSE .. "\n"
+		.. "loadstring(getgenv().BH3_SRC, 'BananaHuBB3')()"
 
 	local candidates = {}
 	if type(queue_on_teleport) == "function" then
@@ -1036,30 +1688,9 @@ local function loadHub()
 	G.BananaHuBB3_HubLoaded = true
 
 	local url = CFG.hubUrl
-	local function fetch(u)
-		local req = (type(http_request) == "function" and http_request)
-			or (type(syn) == "table" and type(syn.request) == "function" and syn.request)
-			or (type(request) == "function" and request)
-		if type(req) == "function" then
-			local ok, res = pcall(req, { Url = u, Method = "GET" })
-			if ok and type(res) == "table" and type(res.Body) == "string" and #res.Body > 0 then
-				return res.Body
-			end
-		end
-		local ok2, body = pcall(function() return game:HttpGet(u) end)
-		if ok2 and type(body) == "string" and #body > 0 then return body end
-		return nil
-	end
-
-	local tries = 0
 	local function attempt()
-		tries = tries + 1
-		local u = url
-		if tries > 1 then
-			u = url .. (string.find(url, "?", 1, true) and "&" or "?") .. "n=" .. tostring(os.time()) .. tostring(tries)
-		end
 		return pcall(function()
-			local src = fetch(u)
+			local src = game:HttpGet(url)
 			if type(src) ~= "string" or #src < 32 then
 				error("empty source")
 			end
@@ -1094,3 +1725,16 @@ task.spawn(function()
 end)
 
 return true
+
+]====]
+
+local G = (type(getgenv) == "function" and getgenv()) or _G
+G.BH3_SRC = SRC
+
+local chunk, err = loadstring(SRC, "BananaHuBB3")
+if not chunk then
+	warn("[Banana HuBB3] " .. tostring(err))
+	return
+end
+
+return chunk()
