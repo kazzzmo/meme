@@ -392,7 +392,7 @@ local function liveCaption(s,lower)
 end
 -- Preserve whitespace and markup. Never translate user-entered text.
 local function translate(s,rich)
-    if not s:find("%a") then return s end
+    if not s:find("%a") or s:match("^%d+%.?%d*%%?$") then return s end
     local function span(value)
         local trimmed=value:match("^%s*(.-)%s*$")
         if trimmed=="" then return value end
@@ -421,11 +421,44 @@ local function textProperty(o)
     if isText(o) then return "Text" end
     if o:IsA("TextBox") then return "PlaceholderText" end
 end
+-- Coalesce updates and use a limited amount of each frame.
+local queue,head,tail,busy={},1,0,false
 local function apply(o,r)
-    if not active or not o.Parent then return end
-    local v=vietnamese and translate(r.original,r.key=="Text" and o.RichText) or r.original
+    if not active or tracked[o]~=r or not o.Parent then return end
+    local current=o[r.key]
+    if current~=r.shown then r.original=current end
+    local v=r.original
+    if vietnamese then
+        if r.last~=v then
+            r.last=v
+            r.vi=dict[v] or translate(v,r.key=="Text" and o.RichText)
+        end
+        v=r.vi
+    end
     r.shown=v
-    if o[r.key]~=v then r.writing=true; o[r.key]=v; r.writing=false end
+    if current~=v then o[r.key]=v end
+end
+local function drain()
+    while active and head<=tail do
+        local untilTime=os.clock()+.001
+        local stop=math.min(head+39,tail)
+        repeat
+            local r=queue[head]
+            queue[head]=nil
+            head=head+1
+            r.queued=false
+            apply(r.obj,r)
+        until head>stop or os.clock()>=untilTime
+        if head<=tail then task.wait() end
+    end
+    head,tail,busy=1,0,false
+end
+local function enqueue(r)
+    if r.queued then return end
+    r.queued=true
+    tail=tail+1
+    queue[tail]=r
+    if not busy then busy=true; task.defer(drain) end
 end
 local function untrack(o)
     local r=tracked[o]; if not r then return end
@@ -436,13 +469,17 @@ end
 local function track(o)
     local key=textProperty(o)
     if not active or not key or tracked[o] then return end
-    local r={key=key,original=o[key]}; tracked[o]=r
+    local r={key=key,obj=o,original=o[key],shown=o[key]}
+    tracked[o]=r
     r.connection=o:GetPropertyChangedSignal(key):Connect(function()
-        if not active or r.writing or tracked[o]~=r then return end
-        if o[r.key]==r.shown then return end
-        r.original=o[r.key]; r.navKey=nil; apply(o,r)
+        if not active or tracked[o]~=r then return end
+        local value=o[key]
+        if value==r.shown then return end
+        r.original=value
+        r.shown=value
+        if vietnamese and value~="" and value:find("%a") then enqueue(r) end
     end)
-    apply(o,r)
+    if vietnamese and r.original~="" then enqueue(r) end
 end
 local gui=Instance.new("ScreenGui")
 gui.Name="GbZyuuRubyLanguage"
@@ -536,12 +573,6 @@ local function round(o,n) local c=Instance.new("UICorner",o); c.CornerRadius=UDi
 local function frame(parent,x,y,w,h,color,r)
     local f=Instance.new("Frame",parent); f.Position=UDim2.fromOffset(x,y); f.Size=UDim2.fromOffset(w,h); f.BackgroundColor3=color; f.BorderSizePixel=0; round(f,r); return f
 end
-local function label(parent,value,x,y,w,h,size)
-    local t=Instance.new("TextLabel",parent); t.BackgroundTransparency=1; t.Position=UDim2.fromOffset(x,y); t.Size=UDim2.fromOffset(w,h); t.Text=value; t.TextColor3=white; t.TextSize=size; t.Font=Enum.Font.GothamMedium; return t
-end
-local function button(parent,value,x,y,w,h,color)
-    local b=Instance.new("TextButton",parent); b.Position=UDim2.fromOffset(x,y); b.Size=UDim2.fromOffset(w,h); b.BackgroundColor3=color; b.BorderSizePixel=0; b.Text=value; b.Font=Enum.Font.GothamBold; b.TextColor3=white; b.TextSize=13; b.AutoButtonColor=false; round(b,8); return b
-end
 local running={}
 local function animate(o,d,props,style,direction)
     if running[o] then running[o]:Cancel() end
@@ -549,7 +580,7 @@ local function animate(o,d,props,style,direction)
     running[o]=t; t:Play()
 end
 local function cancelAnimations() for _,t in pairs(running) do t:Cancel() end; table.clear(running) end
--- Small shared helpers for the switch and startup card.
+-- Circular language control.
 local function edge(obj,color,alpha)
     local line=Instance.new("UIStroke",obj)
     line.Color=color
@@ -563,77 +594,37 @@ local function gradient(obj,top,bottom)
     g.Rotation=90
     return g
 end
--- The two 56 x 44 hit areas never move relative to the switch.
-local shell=frame(gui,0,0,112,44,dark,12)
-shell.Name="LanguageSwitch"
-shell.BackgroundTransparency=1
-local shadow=frame(shell,0,3,112,41,ink,12)
-shadow.BackgroundTransparency=.38
-local trackBar=frame(shell,0,1,112,42,white,11)
-trackBar.Name="Obsidian"
-gradient(trackBar,rgb(78,19,27),rgb(29,6,10))
-local rim=edge(trackBar,silver,.43)
-local gleam=Instance.new("UIGradient",rim)
-local prism=ColorSequence.new({
-    ColorSequenceKeypoint.new(0,rgb(224,31,53)),
-    ColorSequenceKeypoint.new(.48,rgb(255,227,206)),
-    ColorSequenceKeypoint.new(1,rgb(254,54,73))
-})
-gleam.Color=prism
-gleam.Rotation=16
-gleam.Transparency=NumberSequence.new({
-    NumberSequenceKeypoint.new(0,.50),NumberSequenceKeypoint.new(.26,.50),
-    NumberSequenceKeypoint.new(.5,0),NumberSequenceKeypoint.new(.74,.50),
-    NumberSequenceKeypoint.new(1,.50)
-})
-local restSize=UDim2.fromOffset(52,34)
-local thumb=frame(trackBar,30,21,52,34,white,8)
-thumb.Name="Ruby"
-thumb.AnchorPoint=Vector2.new(.5,.5)
-local surface=Instance.new("UIGradient",thumb)
-surface.Rotation=30
-surface.Color=ColorSequence.new({
-    ColorSequenceKeypoint.new(0,rgb(236,52,66)),
-    ColorSequenceKeypoint.new(.52,rgb(178,19,37)),
-    ColorSequenceKeypoint.new(1,rgb(95,7,20))
-})
-local halo=edge(thumb,white,.32)
--- A short reflected highlight restricted to the active tile.
-local gloss=frame(thumb,0,0,0,0,white,8)
-gloss.Name="Highlight"
-gloss.Size=UDim2.fromScale(1,1)
-local flash=Instance.new("UIGradient",gloss)
-flash.Rotation=19
-flash.Transparency=NumberSequence.new({
-    NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.28,1),
-    NumberSequenceKeypoint.new(.48,.78),NumberSequenceKeypoint.new(.56,.86),
-    NumberSequenceKeypoint.new(.72,1),NumberSequenceKeypoint.new(1,1)
-})
-local line=frame(thumb,0,0,16,2,rgb(255,191,161),1)
-line.Name="Underline"
-line.AnchorPoint=Vector2.new(.5,1)
-line.Position=UDim2.new(.5,0,1,-3)
-line.BackgroundTransparency=.16
-local vi=button(shell,"VI",0,0,56,44,dark)
-local en=button(shell,"EN",56,0,56,44,dark)
-for _,b in ipairs({vi,en}) do
-    b.Name=b.Text
-    b.ZIndex=4
-    b.BackgroundTransparency=1
-    b.TextSize=14
-    b.TextColor3=b==vi and white or muted
-end
--- Keep the header clear. A drag on either half moves the whole switch.
+local shell=frame(gui,0,0,52,52,ink,26)
+shell.Name="LanguageOrb"
+local rim=edge(shell,white,.06)
+rim.Thickness=2
+local shine=gradient(rim,rgb(255,202,182),rgb(175,11,36))
+shine.Rotation=35
+local disc=frame(shell,4,4,44,44,white,22)
+local face=gradient(disc,rgb(219,37,57),rgb(91,4,23))
+local orb=Instance.new("TextButton",shell)
+orb.Size=UDim2.fromScale(1,1)
+orb.BackgroundTransparency=1
+orb.Text="VI"
+orb.TextColor3=white
+orb.TextSize=16
+orb.Font=Enum.Font.GothamBold
+orb.AutoButtonColor=false
+orb.ZIndex=3
+round(orb,26)
+local scale=Instance.new("UIScale",disc)
+disc.AnchorPoint=Vector2.new(.5,.5)
+disc.Position=UDim2.fromScale(.5,.5)
 local input=game:GetService("UserInputService")
 local anchor=Vector2.new(1,.32)
 local function fitSwitch()
     local size=gui.AbsoluteSize
-    shell.Position=UDim2.fromOffset(8+math.max(0,size.X-128)*anchor.X,8+math.max(0,size.Y-60)*anchor.Y)
+    shell.Position=UDim2.fromOffset(8+math.max(0,size.X-68)*anchor.X,8+math.max(0,size.Y-68)*anchor.Y)
 end
 fitSwitch()
 connect(gui:GetPropertyChangedSignal("AbsoluteSize"),fitSwitch)
 local pointer,origin,start,dragged
-for _,b in ipairs({vi,en}) do
+do local b=orb
     connect(b.InputBegan,function(i)
         if pointer or (i.UserInputType~=Enum.UserInputType.Touch and i.UserInputType~=Enum.UserInputType.MouseButton1) then return end
         pointer,origin,start,dragged=i,i.Position,anchor,false
@@ -646,198 +637,25 @@ connect(input.InputChanged,function(i)
     if not dragged and d.Magnitude<7 then return end
     dragged=true
     local size=gui.AbsoluteSize
-    anchor=Vector2.new(math.clamp(start.X+d.X/math.max(1,size.X-128),0,1),math.clamp(start.Y+d.Y/math.max(1,size.Y-60),0,1))
+    anchor=Vector2.new(math.clamp(start.X+d.X/math.max(1,size.X-68),0,1),math.clamp(start.Y+d.Y/math.max(1,size.Y-68),0,1))
     fitSwitch()
 end)
 connect(input.InputEnded,function(i) if i==pointer then pointer=nil end end)
-local updateNotice
-local motion=0
-local function sweep(obj,dir,duration)
-    if running[obj] then running[obj]:Cancel(); running[obj]=nil end
-    obj.Offset=Vector2.new(-dir*1.18,0)
-    animate(obj,duration,{Offset=Vector2.new(dir*1.18,0)},Enum.EasingStyle.Sine)
-end
-local function selectLanguage(value)
-    if not active or value==vietnamese then return end
-    vietnamese=value
-    if updateNotice then updateNotice() end
-    motion=motion+1
-    local ticket=motion
-    local selected,other=value and vi or en,value and en or vi
-    local dir=value and -1 or 1
-    local dest=UDim2.fromOffset(value and 30 or 82,21)
-    animate(surface,.38,{Rotation=value and 30 or 150},Enum.EasingStyle.Sine)
-    sweep(gleam,dir,.44)
-    animate(thumb,.27,{Position=dest,Size=restSize},Enum.EasingStyle.Quint)
-    animate(other,.14,{TextColor3=muted,TextSize=14})
-    animate(selected,.17,{TextColor3=white,TextSize=14})
-    animate(halo,.08,{Thickness=2,Transparency=.52})
-    animate(line,.08,{Size=UDim2.fromOffset(5,2),BackgroundTransparency=.84})
-    sweep(flash,dir,.38)
-    task.delay(.085,function()
-        if not active or ticket~=motion then return end
-        animate(halo,.26,{Thickness=1,Transparency=.32})
-        animate(line,.27,{Size=UDim2.fromOffset(16,2),BackgroundTransparency=.16},Enum.EasingStyle.Back)
+local ticket=0
+connect(orb.Activated,function()
+    if dragged or not active then return end
+    vietnamese=not vietnamese
+    orb.Text=vietnamese and "VI" or "EN"
+    ticket=ticket+1
+    local id=ticket
+    animate(shine,.32,{Rotation=vietnamese and 35 or 215},Enum.EasingStyle.Sine)
+    animate(disc,.2,{BackgroundColor3=vietnamese and white or rgb(151,158,182)})
+    animate(scale,.075,{Scale=.84})
+    task.delay(.075,function()
+        if active and ticket==id then animate(scale,.22,{Scale=1},Enum.EasingStyle.Back) end
     end)
-    -- Read pending external updates before restoring English, even with deferred signals.
-    for o,r in pairs(tracked) do
-        if o.Parent then
-            if r.shown and o[r.key]~=r.shown then r.original=o[r.key]; r.navKey=nil end
-            apply(o,r)
-        end
-    end
-end
-connect(vi.Activated,function() if dragged then return end; selectLanguage(true) end)
-connect(en.Activated,function() if dragged then return end; selectLanguage(false) end)
-local entrance=Instance.new("UIScale",shell)
-entrance.Scale=.92
-animate(entrance,.32,{Scale=1},Enum.EasingStyle.Back)
-sweep(gleam,1,.5)
-sweep(flash,1,.4)
-
--- Indeterminate activity indicator. No download percentage is inferred.
-local notice=Instance.new("CanvasGroup",gui)
-notice.Name="GbZyuuLoading"
-notice.Size=UDim2.fromOffset(320,214)
-notice.AnchorPoint=Vector2.new(.5,.5)
-notice.Position=UDim2.fromScale(.5,.5)
-notice.BackgroundColor3=dark
-notice.BorderSizePixel=0
-notice.GroupTransparency=1
-notice.ZIndex=10
-round(notice,16)
-local border=edge(notice,white,.36)
-Instance.new("UIGradient",border).Color=prism
-local panel=frame(notice,0,0,320,214,white,16)
-gradient(panel,rgb(77,13,23),rgb(19,5,8))
-local zoom=Instance.new("UIScale",notice)
-local function fitNotice()
-    local size=gui.AbsoluteSize
-    zoom.Scale=math.clamp(math.min((size.X-20)/320,(size.Y-16)/214),.1,1)
-end
-fitNotice()
-local resize=connect(gui:GetPropertyChangedSignal("AbsoluteSize"),fitNotice)
-local logo=frame(panel,132,18,56,56,white,12)
-gradient(logo,rgb(155,22,39),ink)
-edge(logo,white,.77)
-local mark=label(logo,"gb",0,0,56,56,30)
-mark.Font=Enum.Font.GothamBlack
-local tint=Instance.new("UIGradient",mark)
-tint.Color=prism
-tint.Rotation=35
-local stripe=frame(panel,22,0,276,2,white,1)
-Instance.new("UIGradient",stripe).Color=prism
-local function caption(value,x,y,w,h,size,color)
-    local t=label(panel,value,x,y,w,h,size)
-    t.TextColor3=color
-    t.TextXAlignment=Enum.TextXAlignment.Center
-    return t
-end
-local title=caption("gbZyuu hub",10,81,300,26,21,white)
-title.Font=Enum.Font.GothamBold
-local heading=caption("",10,111,300,22,14,muted)
-local dismiss=button(panel,"×",268,8,44,44,dark)
-dismiss.BackgroundTransparency=.5
-dismiss.TextSize=22
-dismiss.TextColor3=silver
-local rail=frame(panel,22,148,276,4,rgb(99,32,39),2)
-local beam=frame(rail,0,0,276,4,white,2)
-local shine=Instance.new("UIGradient",beam)
-shine.Color=prism
-shine.Transparency=NumberSequence.new({
-    NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(.32,1),
-    NumberSequenceKeypoint.new(.5,0),NumberSequenceKeypoint.new(.68,1),NumberSequenceKeypoint.new(1,1)
-})
-shine.Offset=Vector2.new(-.68,0)
-local loop=TweenService:Create(shine,TweenInfo.new(1.35,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Offset=Vector2.new(.68,0)})
-loop:Play()
-local spin=TweenService:Create(tint,TweenInfo.new(3,Enum.EasingStyle.Linear,Enum.EasingDirection.In,-1),{Rotation=395})
-spin:Play()
-local subtitle=caption("",6,164,308,28,12,silver)
-local timer=caption("0 s",14,16,56,28,12,muted)
-timer.TextXAlignment=Enum.TextXAlignment.Left
-local closedNotice,failed,slow=false,false,false
-updateNotice=function()
-    if closedNotice then return end
-    if failed then
-        heading.Text=vietnamese and "Không tải được menu" or "Menu failed to load"
-        subtitle.Text=vietnamese and "Kiểm tra kết nối hoặc xem console." or "Check your connection or console."
-    elseif fetched==nil then
-        heading.Text=vietnamese and "Đang tải gbZyuu…" or "Downloading gbZyuu…"
-        subtitle.Text=vietnamese and "Đang kết nối máy chủ" or "Connecting to server"
-    elseif slow then
-        heading.Text=vietnamese and "Vẫn đang chờ menu" or "Still waiting for the menu"
-        subtitle.Text=vietnamese and "Nhấn × để ẩn cửa sổ này." or "Press × to hide this window."
-    else
-        heading.Text=vietnamese and "Đang khởi động…" or "Starting up…"
-        subtitle.Text=vietnamese and "Đang chờ giao diện gbZyuu hub" or "Waiting for the gbZyuu hub interface"
-    end
-end
-updateNotice()
-panel.Position=UDim2.fromOffset(0,12)
-animate(panel,.36,{Position=UDim2.fromOffset(0,0)})
-animate(notice,.28,{GroupTransparency=0})
-local function closeNotice()
-    if not active or closedNotice then return end
-    closedNotice=true
-    updateNotice=nil
-    resize:Disconnect()
-    loop:Cancel(); spin:Cancel()
-    animate(notice,.2,{GroupTransparency=1})
-    animate(zoom,.2,{Scale=zoom.Scale*.95})
-    task.delay(.22,function()
-        running[notice],running[zoom]=nil,nil
-        if notice.Parent then notice:Destroy() end
-    end)
-end
-connect(dismiss.Activated,closeNotice)
--- Poll the main navigation, never the number of splash-screen labels.
-local function visible(o,root)
-    if not root.Parent or not root.Enabled or o.AbsoluteSize.X<=0 or o.AbsoluteSize.Y<=0 then return false end
-    if o.TextTransparency>=1 then return false end
-    local pos,size=o.AbsolutePosition,o.AbsoluteSize
-    if pos.X+size.X<=0 or pos.Y+size.Y<=0 or pos.X>=gui.AbsoluteSize.X or pos.Y>=gui.AbsoluteSize.Y then return false end
-    while o and o~=root do
-        if o:IsA("GuiObject") and not o.Visible then return false end
-        if o:IsA("CanvasGroup") and o.GroupTransparency>=1 then return false end
-        o=o.Parent
-    end
-    return o==root
-end
-local function menuReady(root)
-    local seen,count={},0
-    local hasSearch=false
-    for o,r in pairs(tracked) do
-        if o.Parent and r.original~="" then
-            local key=r.navKey
-            if key==nil then key=plain(r.original); r.navKey=navigation[key] and key or false end
-            if navigation[key] and not seen[key] and o:FindFirstAncestorWhichIsA("ScreenGui")==root and visible(o,root) then
-                seen[key]=true
-                if key=="search all..." or key=="search islands..." then hasSearch=true
-                else count=count+1 end
-                if count>=3 or (count>=2 and hasSearch) then return true end
-            end
-        end
-    end
-    return false
-end
-local began=os.clock()
-task.spawn(function()
-    local firstSeen={}
-    while active and not closedNotice and not failed do
-        local now=os.clock()
-        local seconds=math.floor(now-began)
-        timer.Text=tostring(seconds).." s"
-        if seconds>=15 and not slow then slow=true; updateNotice() end
-        for root in pairs(targets) do
-            if menuReady(root) then
-                firstSeen[root]=firstSeen[root] or now
-                if now-firstSeen[root]>=1.5 then closeNotice(); return end
-            else
-                firstSeen[root]=nil
-            end
-        end
-        task.wait(.5)
+    for _,r in pairs(tracked) do
+        if vietnamese or r.shown~=r.original then enqueue(r) end
     end
 end)
 
@@ -854,7 +672,7 @@ end
 env[CLEANUP]=function()
     if not active then return end
     active=false; cancelAnimations()
-    if not closedNotice then loop:Cancel(); spin:Cancel() end
+    table.clear(queue)
     for _,c in ipairs(connections) do c:Disconnect() end
     for o,r in pairs(tracked) do
         if r.connection then r.connection:Disconnect() end
@@ -868,7 +686,7 @@ local success,err=pcall(function()
     while active and fetched==nil do task.wait() end
     if not active then return end
     if not fetched then error(source) end
-    if updateNotice then updateNotice() end
+
     local launch,reason=loadstring(source)
     source=nil
     if not launch then error(reason) end
@@ -876,12 +694,4 @@ local success,err=pcall(function()
 end)
 if not success and active then
     warn("gbZyuu hub: "..tostring(err))
-    if not closedNotice then
-        failed=true
-        loop:Cancel(); spin:Cancel()
-        beam.Visible=false
-        rail.BackgroundColor3=rgb(211,115,115)
-        timer.Text="!"
-        updateNotice()
-    end
 end
