@@ -1,4 +1,4 @@
--- Zen Hub | Blox Fruits | VI / EN · Silver
+-- Zen Hub | Blox Fruits | VI / EN · Prism
 -- UI translation layer. The external loader runs separately and can change.
 -- Use TARGET_GUI_NAME only if you know the exact name of the hub's ScreenGui.
 local Players = game:GetService("Players")
@@ -15,7 +15,7 @@ local previous={
     TenzMonoLanguage="TenzMonoLanguageCleanup"
 }
 for name,cleanup in pairs(previous) do
-    if playerGui:FindFirstChild(name) and type(env[cleanup])=="function" then pcall(env[cleanup]) end
+    if type(env[cleanup])=="function" then pcall(env[cleanup]) end
 end
 local CLEANUP = "ZenPrismLanguageCleanup"
 if type(env[CLEANUP]) == "function" then pcall(env[CLEANUP]) end
@@ -249,6 +249,20 @@ for k,v in pairs(legacy) do
     if k:find("&",1,true) then dict[(k:gsub("&","&amp;"))]=v end
 end
 local captions={
+ ["Fruit and Raid, Dungeon"]="Trái, đột kích & hầm ngục",
+ ["Fruit and Raid and Dungeon Tab"]="Trái, đột kích & hầm ngục",
+ ["Fruit and Raid,..."]="Trái & đột kích",["Fruit and Raid,…"]="Trái & đột kích",
+ ["Farming Other"]="Cày khác",["Chrismas Event"]="Giáng sinh",["Sea Event"]="Sự kiện biển",
+ ["Devil Fruit"]="Trái ác quỷ",["Random Devil Fruit"]="Quay trái ngẫu nhiên",
+ ["Auto Store Fruit"]="Tự cất trái",["Blox Fruit Sniper Shop"]="Săn trái trong cửa hàng",
+ ["Buy Blox Fruit Sniper Shop"]="Mua trái đã chọn",["Multi Raid"]="Đột kích nhóm",
+ ["Select Player Multi Raid"]="Chọn người cùng đột kích",["Refresh Player"]="Làm mới danh sách",
+ ["Account Buy Chip"]="Tài khoản mua chip",["Raids"]="Đột kích",["Select Raid"]="Chọn đột kích",
+ ["Get Fruit In Inventory Low Beli"]="Lấy trái trong kho khi ít Beli",
+ ["Auto Raid"]="Tự đột kích",["Hop Sever Raid"]="Đổi máy chủ đột kích",
+ ["Hop Server Raid"]="Đổi máy chủ đột kích",["Auto Awake Fruit"]="Tự thức tỉnh trái",
+ ["Join Dungeon"]="Vào hầm ngục",["Select Account Join"]="Chọn tài khoản tham gia",
+
  ["Zen Hub"]="Zen Hub",["Farming"]="Cày cấp",["Setting Farm"]="Cài đặt cày cấp",
  ["Select Method Farm"]="Chọn cách cày",["Farm Tyrant of the Skies"]="Đánh Tyrant of the Skies",
  ["Distance Farm Aura"]="Phạm vi Farm Aura",["Ignore Attack Katakuri"]="Bỏ qua Katakuri",
@@ -414,17 +428,24 @@ local gui=Instance.new("ScreenGui")
 gui.Name="ZenPrismLanguage"
 gui.ResetOnSpawn=false
 gui.IgnoreGuiInset=true
-gui.DisplayOrder=1000
+gui.DisplayOrder=1000000
 gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 gui.Parent=playerGui
 
 -- Restrict translation to Zen Hub. Common tab names alone never identify a screen.
 local anchors={
+ ["fruit and raid, dungeon"]=true,["fruit and raid and dungeon tab"]=true,
+ ["blox fruit sniper shop"]=true,["select player multi raid"]=true,
+ ["get fruit in inventory low beli"]=true,["hop sever raid"]=true,
+
  ["select method farm mastery"]=true,["distance farm aura"]=true,
  ["ignore attack katakuri"]=true,["hop find katakuri"]=true,
  ["auto quest [katakuri/bone/tyrant]"]=true,["stack farming"]=true
 }
-local navigation={["setting farm"]=true,["hold and select..."]=true,farming=true,
+local navigation={["fruit and raid, dungeon"]=true,["devil fruit"]=true,
+ ["multi raid"]=true,raids=true,["join dungeon"]=true,["farming other"]=true,
+ ["chrismas event"]=true,["sea event"]=true,["select raid"]=true,
+["setting farm"]=true,["hold and select..."]=true,farming=true,
  ["stack farming"]=true,["mastery farm"]=true,["search controls"]=true}
 local function plain(s)
     return (s:gsub("<[^>]+>",""):gsub("%s+"," "):match("^%s*(.-)%s*$")):lower()
@@ -437,6 +458,10 @@ end
 local function attach(root)
     if not active or root==gui or targets[root] then return end
     targets[root]=true
+    pcall(function()
+        if root.Parent~=playerGui and root.Parent~=gui.Parent then gui.Parent=root.Parent end
+        gui.DisplayOrder=math.max(gui.DisplayOrder,math.min(2147483647,root.DisplayOrder+1))
+    end)
     connect(root.DescendantAdded,function(o)
         track(o)
     end)
@@ -468,17 +493,28 @@ local function inspect(root)
         end
     end
 end
+local retried=setmetatable({},{__mode="k"})
 local function schedule(root)
     if not active or not root or root==gui or targets[root] or pending[root] then return end
     pending[root]=true
     task.delay(.16,function()
         pending[root]=nil
-        if active and root.Parent then pcall(inspect,root) end
+        if active and root.Parent then
+            pcall(inspect,root)
+            if not targets[root] and not retried[root] and root.Name~="RobloxGui" then
+                retried[root]=true
+                for _,delay in ipairs({1,4,12}) do
+                    task.delay(delay,function()
+                        if active and root.Parent and not targets[root] then pcall(inspect,root) end
+                    end)
+                end
+            end
+        end
     end)
 end
 local function observe(o)
     if o:IsA("ScreenGui") then schedule(o)
-    elseif isText(o) then schedule(o:FindFirstAncestorWhichIsA("ScreenGui")) end
+    elseif textProperty(o) then schedule(o:FindFirstAncestorWhichIsA("ScreenGui")) end
 end
 
 local rgb=Color3.fromRGB
@@ -655,7 +691,7 @@ sweep(flash,1,.4)
 -- Indeterminate activity indicator. No download percentage is inferred.
 local notice=Instance.new("CanvasGroup",gui)
 notice.Name="ZenLoading"
-notice.Size=UDim2.fromOffset(348,148)
+notice.Size=UDim2.fromOffset(320,214)
 notice.AnchorPoint=Vector2.new(.5,.5)
 notice.Position=UDim2.fromScale(.5,.5)
 notice.BackgroundColor3=dark
@@ -664,40 +700,40 @@ notice.GroupTransparency=1
 notice.ZIndex=10
 round(notice,16)
 edge(notice,silver,.62)
-local panel=frame(notice,0,0,348,148,white,16)
-gradient(panel,rgb(36,36,38),rgb(12,12,13))
+local panel=frame(notice,0,0,320,214,white,16)
+gradient(panel,rgb(38,32,47),rgb(12,12,13))
 local zoom=Instance.new("UIScale",notice)
 local function fitNotice()
     local size=gui.AbsoluteSize
-    zoom.Scale=math.clamp(math.min((size.X-20)/348,(size.Y-16)/148),.1,1)
+    zoom.Scale=math.clamp(math.min((size.X-20)/320,(size.Y-16)/214),.1,1)
 end
 fitNotice()
 local resize=connect(gui:GetPropertyChangedSignal("AbsoluteSize"),fitNotice)
-local logo=frame(panel,18,18,44,44,white,12)
+local logo=frame(panel,132,18,56,56,white,12)
 gradient(logo,rgb(64,64,66),ink)
 edge(logo,white,.77)
-local mark=label(logo,"Z",0,0,44,44,32)
+local mark=label(logo,"Z",0,0,56,56,42)
 mark.Font=Enum.Font.GothamBlack
 local tint=Instance.new("UIGradient",mark)
 tint.Color=prism
 tint.Rotation=35
-local stripe=frame(panel,36,0,276,2,white,1)
+local stripe=frame(panel,22,0,276,2,white,1)
 Instance.new("UIGradient",stripe).Color=prism
 local function caption(value,x,y,w,h,size,color)
     local t=label(panel,value,x,y,w,h,size)
     t.TextColor3=color
-    t.TextXAlignment=Enum.TextXAlignment.Left
+    t.TextXAlignment=Enum.TextXAlignment.Center
     return t
 end
-local title=caption("ZenHub",76,17,186,25,19,white)
+local title=caption("ZEN HUB",10,81,300,26,21,white)
 title.Font=Enum.Font.GothamBold
-local heading=caption("",76,42,218,20,13,muted)
-local dismiss=button(panel,"×",290,13,44,44,dark)
+local heading=caption("",10,111,300,22,14,muted)
+local dismiss=button(panel,"×",268,8,44,44,dark)
 dismiss.BackgroundTransparency=.5
 dismiss.TextSize=22
 dismiss.TextColor3=silver
-local rail=frame(panel,18,81,312,4,rgb(57,57,59),2)
-local beam=frame(rail,0,0,312,4,white,2)
+local rail=frame(panel,22,148,276,4,rgb(57,57,59),2)
+local beam=frame(rail,0,0,276,4,white,2)
 local shine=Instance.new("UIGradient",beam)
 shine.Color=prism
 shine.Transparency=NumberSequence.new({
@@ -707,9 +743,11 @@ shine.Transparency=NumberSequence.new({
 shine.Offset=Vector2.new(-.68,0)
 local loop=TweenService:Create(shine,TweenInfo.new(1.35,Enum.EasingStyle.Sine,Enum.EasingDirection.InOut,-1,true),{Offset=Vector2.new(.68,0)})
 loop:Play()
-local subtitle=caption("",18,100,260,28,12,silver)
-local timer=caption("0 s",278,100,52,28,12,muted)
-timer.TextXAlignment=Enum.TextXAlignment.Right
+local spin=TweenService:Create(tint,TweenInfo.new(3,Enum.EasingStyle.Linear,Enum.EasingDirection.In,-1),{Rotation=395})
+spin:Play()
+local subtitle=caption("",6,164,308,28,12,silver)
+local timer=caption("0 s",14,16,56,28,12,muted)
+timer.TextXAlignment=Enum.TextXAlignment.Left
 local closedNotice,failed,slow=false,false,false
 updateNotice=function()
     if closedNotice then return end
@@ -733,7 +771,7 @@ local function closeNotice()
     closedNotice=true
     updateNotice=nil
     resize:Disconnect()
-    loop:Cancel()
+    loop:Cancel(); spin:Cancel()
     animate(notice,.2,{GroupTransparency=1})
     animate(zoom,.2,{Scale=zoom.Scale*.95})
     task.delay(.22,function()
@@ -801,7 +839,7 @@ end
 env[CLEANUP]=function()
     if not active then return end
     active=false; cancelAnimations()
-    if not closedNotice then loop:Cancel() end
+    if not closedNotice then loop:Cancel(); spin:Cancel() end
     for _,c in ipairs(connections) do c:Disconnect() end
     for o,r in pairs(tracked) do
         if r.connection then r.connection:Disconnect() end
@@ -818,7 +856,7 @@ if not success and active then
     warn("ZenHub: "..tostring(err))
     if not closedNotice then
         failed=true
-        loop:Cancel()
+        loop:Cancel(); spin:Cancel()
         beam.Visible=false
         rail.BackgroundColor3=rgb(211,115,115)
         timer.Text="!"
